@@ -13,3 +13,9 @@ Simulation constraints setting before the project:
 1. Legacy system: Microsoft SQL Server (2008 / 2012)
 2. Kafka 
 3. Case study + runnable demo using docker compose
+
+**Project Details**
+---
+- I used a single bi-directional gRPC stream (rpc SyncStream(stream ClientMessage) returns (stream ServerMessage)). This allows the on-prem agent to punch outbound through corporate firewalls once and maintain a long-lived multiplexed tunnel for both upstream push and downstream pull.
+- 
+
