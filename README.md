@@ -56,21 +56,3 @@ Microsoft publishes no SQL Server 2008/2012 container images, so the legacy side
 pinned to `COMPATIBILITY_LEVEL = 110` (SQL Server 2012 semantics). All schema and queries stay within
 2008/2012 T-SQL. Change capture uses an indexed `rowversion` watermark plus `AFTER DELETE` triggers
 writing to an append-only journal; both are the only intrusions into the legacy schema.
-
-## Status
-
-| Milestone | State |
-| --- | --- |
-| M0 foundations: proto, module, compose skeleton, health/metrics, CI | done |
-| M1 legacy capture: poller, delete journal, snapshot bootstrap | done |
-| M2 transport: resume, spool, gateway Kafka produce | next |
-| M3 modern materializer + semantic index + dedup | pending |
-| M4 reverse direction + loop prevention | pending |
-| M5 conflict resolution | pending |
-| M6 resilience, observability, demo scenarios | pending |
-| M7 case study | pending |
-
-Verified end to end: the agent snapshots the seeded tables (8 rows), then pushes a live `INSERT`
-and a trigger-journaled `DELETE` to the gateway, which acks them.
-
-
