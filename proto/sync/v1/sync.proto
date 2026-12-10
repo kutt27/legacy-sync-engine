@@ -1,0 +1,181 @@
+syntax = "proto3";
+
+package sync.v1;
+
+option go_package = "github.com/kutt27/legacy-sync-engine/gen/sync/v1;syncv1";
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// SyncGateway terminates one long-lived, multiplexed bi-directional stream per
+// on-prem agent. The agent initiates the connection outbound so it can traverse
+// corporate firewalls without any inbound rule.
+service SyncGateway {
+  rpc SyncStream(stream ClientMessage) returns (stream ServerMessage);
+}
+
+enum Op {
+  OP_UNSPECIFIED = 0;
+  OP_UPSERT = 1;
+  OP_DELETE = 2;
+  OP_SNAPSHOT = 3;
+}
+
+// Cursor is the resume point of an agent session. On reconnect the agent sends
+// the last sequence it durably spooled so the gateway replays anything unacked.
+message Cursor {
+  string agent_id = 1;
+  uint64 client_seq = 2;
+  uint64 server_seq = 3;
+  string snapshot_table = 4;
+}
+
+// Origin identifies where a change was first produced. It is the first line of
+// defence against the bi-directional echo loop: a node never emits a change it
+// originated itself.
+message Origin {
+  string node_id = 1;
+  uint64 seq = 2;
+  repeated string lineage = 3;
+}
+
+// VersionVector orders concurrent edits without trusting wall clocks. Applying a
+// remote change bumps only the local component, so concurrent bumps cannot
+// oscillate.
+message VersionVector {
+  map<string, uint64> clocks = 1;
+}
+
+// Hlc is a hybrid logical clock: wall time plus a logical counter, used to break
+// ties and to detect clock skew.
+message Hlc {
+  int64 wall_ms = 1;
+  uint32 logical = 2;
+  string node_id = 3;
+}
+
+// Value carries a single typed column value. Decimals are strings, never floats,
+// so money columns survive the round trip exactly.
+message Value {
+  oneof v {
+    google.protobuf.NullValue null_v = 1;
+    int64 i64 = 2;
+    double f64 = 3;
+    bool b = 4;
+    string s = 5;
+    bytes raw = 6;
+    string decimal_str = 7;
+    google.protobuf.Timestamp ts = 8;
+  }
+}
+
+message FieldSet {
+  map<string, Value> fields = 1;
+}
+
+message Change {
+  // change_id is deterministic: sha256(entity|pk|version|content_hash). It is the
+  // idempotency key; a unique index on the applied ledger makes redelivery a no-op.
+  string change_id = 1;
+  bytes entity_id = 2;
+  string entity_type = 3;
+  string legacy_table = 4;
+  string legacy_pk = 5;
+  Op op = 6;
+  uint64 entity_version = 7;
+  bytes content_hash = 8;
+  // row is the full post-change image. changed holds only the touched columns so
+  // the conflict engine can perform a field-level three-way merge.
+  FieldSet row = 9;
+  FieldSet changed = 10;
+  Origin origin = 11;
+  // hop_count is the hard stop. Exceeding max hops drops the change and alarms,
+  // even if every other echo filter failed.
+  uint32 hop_count = 12;
+  Hlc hlc = 13;
+  VersionVector version_vector = 14;
+  google.protobuf.Timestamp source_ts = 15;
+}
+
+message ChangeBatch {
+  uint64 first_seq = 1;
+  uint64 last_seq = 2;
+  repeated Change changes = 3;
+  google.protobuf.Timestamp sent_at = 4;
+  // eos_snapshot marks the final chunk of a bootstrap snapshot for the table in
+  // snapshot_table, after which the agent switches to watermark polling.
+  bool eos_snapshot = 5;
+  string snapshot_table = 6;
+}
+
+message ClientMessage {
+  oneof msg {
+    Hello hello = 1;
+    ChangeBatch batch = 2;
+    Ack ack = 3;
+    Heartbeat heartbeat = 4;
+    Nack nack = 5;
+    ConflictVote conflict_vote = 6;
+  }
+}
+
+message ServerMessage {
+  oneof msg {
+    HelloAck hello_ack = 1;
+    ChangeBatch batch = 2;
+    Ack ack = 3;
+    Heartbeat heartbeat = 4;
+    Nack nack = 5;
+    ConfigUpdate config = 6;
+    SnapshotRequest snapshot_request = 7;
+  }
+}
+
+message Hello {
+  string agent_id = 1;
+  string agent_version = 2;
+  Cursor resume = 3;
+  repeated string subscriptions = 4;
+}
+
+message HelloAck {
+  uint64 server_seq = 1;
+  string session_id = 2;
+  uint32 max_batch = 3;
+  uint32 protocol_version = 4;
+}
+
+message Ack {
+  uint64 client_seq = 1;
+  uint64 server_seq = 2;
+  string change_id = 3;
+}
+
+message Nack {
+  uint64 client_seq = 1;
+  string reason = 2;
+  uint32 retry_after_ms = 3;
+}
+
+message Heartbeat {
+  google.protobuf.Timestamp sent_at = 1;
+  int64 lag_ms = 2;
+  uint64 applied_seq = 3;
+}
+
+// ConfigUpdate lets the server retune polling and policy without restarting the
+// agent, which is otherwise very hard to do across a customer firewall.
+message ConfigUpdate {
+  map<string, string> poll_intervals_ms = 1;
+  string policy_version = 2;
+}
+
+message SnapshotRequest {
+  string legacy_table = 1;
+  uint64 watermark = 2;
+}
+
+message ConflictVote {
+  bytes entity_id = 1;
+  string resolution = 2;
+}

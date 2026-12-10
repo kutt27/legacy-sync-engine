@@ -1,0 +1,43 @@
+entities:
+  - name: customer
+    legacy_table: Customers
+    legacy_pk: CustomerID
+    modern_table: customers
+    detection: rowversion
+    batch_size: 500
+    poll_interval: 100ms
+    policy: three_way_field_merge
+    fields:
+      - {column: Name, name: name, type: string, mergeable: true}
+      - {column: Email, name: email, type: string, mergeable: true}
+      - {column: Phone, name: phone, type: string, mergeable: true}
+      - {column: CreditLimit, name: credit_limit, type: decimal, mergeable: true}
+      - {column: Status, name: status, type: string, mergeable: true}
+
+  - name: order
+    legacy_table: Orders
+    legacy_pk: OrderID
+    modern_table: orders
+    detection: rowversion
+    batch_size: 500
+    poll_interval: 100ms
+    policy: three_way_field_merge
+    fields:
+      - {column: CustomerID, name: customer_id, type: int, mergeable: false}
+      - {column: OrderNo, name: order_no, type: string, mergeable: false}
+      - {column: Total, name: total, type: decimal, mergeable: true}
+      - {column: Status, name: status, type: string, mergeable: true}
+
+  - name: order_line
+    legacy_table: OrderLines
+    legacy_pk: OrderLineID
+    modern_table: order_lines
+    detection: rowversion
+    batch_size: 1000
+    poll_interval: 100ms
+    policy: three_way_field_merge
+    fields:
+      - {column: OrderID, name: order_id, type: int, mergeable: false}
+      - {column: ProductCode, name: product_code, type: string, mergeable: false}
+      - {column: Quantity, name: quantity, type: int, mergeable: true}
+      - {column: UnitPrice, name: unit_price, type: decimal, mergeable: true}
